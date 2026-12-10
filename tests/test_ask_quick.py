@@ -1,5 +1,4 @@
 """Quick and saved questions, on the collection in test_ask.py."""
-import json
 
 import pytest
 from test_ask import A2, imported, tagged  # noqa: F401  (fixtures)
@@ -48,26 +47,6 @@ def test_fill_needs_exactly_the_blanks(tagged):
     assert ask_quick.blanks(q) == 2
     with pytest.raises(ToolkitError, match="More values"):
         ask_quick.fill(q, ["Education", "Work", "Family"])
-
-
-def test_saved_questions_live_with_the_project(tagged):
-    fields = ask.fields(tagged)
-    q = Question("find", "clips", (Row("topic:main", "talks_about", ("Work",)),))
-    kept = ask_quick.save(tagged, q, fields)
-    assert kept.button == "Find clips where topic is Work (narrators)"
-    assert ask_quick.saved(tagged) == [kept]
-    on_disk = json.loads((tagged.toolkit_dir / "saved_questions.json").read_text())
-    assert on_disk[0]["question"]["rows"][0]["values"] == ["Work"]
-    with pytest.raises(ToolkitError, match="Already saved"):
-        ask_quick.save(tagged, q, fields)
-    ask_quick.forget(tagged, kept.button)
-    assert ask_quick.saved(tagged) == []
-
-
-def test_a_question_with_blanks_cannot_be_saved(tagged):
-    q = Question("find", "clips", (Row("topic:main", "talks_about", ("_",)),))
-    with pytest.raises(ToolkitError, match="every blank"):
-        ask_quick.save(tagged, q, ask.fields(tagged))
 
 
 # --- typing where a topic was expected --------------------------------------------------------

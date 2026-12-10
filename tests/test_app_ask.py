@@ -121,17 +121,6 @@ async def test_words_offer_more_than_contains(user: User, open_tagged):
                           '(narrators)')
 
 
-@pytest.mark.asyncio
-async def test_a_built_question_saves_into_quick_questions(user: User, open_tagged):
-    await user.open("/ask")
-    await choose(user, "ask-mode", "build")
-    await type_into(user, "ask-words-0", "Kenya")
-    user.find("Save as a quick question").click()
-    await choose(user, "ask-mode", "quick")
-    await user.should_see("Your saved questions")
-    await user.should_see('Find clips where words contains "Kenya" (narrators)')
-
-
 # --- from an answer back to the transcript ----------------------------------------------------
 
 @pytest.mark.asyncio
@@ -444,3 +433,60 @@ async def test_the_new_tab_shows_the_conversation_without_the_box(user: User, op
     await user.should_see("Ann did [P1].")
     await user.should_not_see(marker="ask-followup")
     await user.should_not_see(marker="ask-start-over")
+
+
+# --- recent questions -------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_every_question_asked_goes_into_recent(user: User, open_tagged):
+    from transcript_toolkit.core import ask_history
+
+    await user.open("/ask")
+    await user.should_not_see(marker="ask-recent")               # nothing asked yet
+    await _ask_education(user)
+    await user.should_see("Recent questions (1)")
+    assert [a.title for a in ask_history.recent(open_tagged)] == [EDUCATION_TITLE]
+
+
+@pytest.mark.asyncio
+async def test_a_recent_question_reopens_with_its_summary_and_follow_ups(user: User, open_tagged):
+    from transcript_toolkit.core import ask_history
+
+    _save_summary(open_tagged)
+    _save_followup(open_tagged, "Who loved school?", "Ann did [P1].")
+    ask_history.record(open_tagged, EDUCATION, EDUCATION_TITLE)
+    await user.open("/ask")
+    user.find(marker="ask-recent").click()
+    user.find(marker="ask-recent-0").click()
+    await user.should_see("Ann loved school.")
+    await user.should_see("Ann did [P1].")
+
+
+@pytest.mark.asyncio
+async def test_removing_a_recent_question_removes_its_follow_ups(user: User, open_tagged):
+    from transcript_toolkit.core import ask_history
+
+    _save_summary(open_tagged)
+    _save_followup(open_tagged, "Who loved school?", "Ann did [P1].")
+    await _ask_education(user)
+    await user.should_see("Ann did [P1].")
+    user.find(marker="ask-forget-0").click()
+    await user.should_not_see("Ann did [P1].")
+    await user.should_not_see(marker="ask-recent")
+    assert ask_history.recent(open_tagged) == []
+
+
+@pytest.mark.asyncio
+async def test_export_all_downloads_the_questions(user: User, open_tagged):
+    await _ask_education(user)
+    user.find(marker="ask-recent").click()
+    user.find(marker="ask-export-all").click()
+    await asyncio.sleep(0.2)
+    assert user.download.http_responses                         # an .xlsx went to the browser
+
+
+@pytest.mark.asyncio
+async def test_there_is_no_save_button_any_more(user: User, open_tagged):
+    await user.open("/ask")
+    await choose(user, "ask-mode", "build")
+    await user.should_not_see("Save as a quick question")

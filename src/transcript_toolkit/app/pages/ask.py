@@ -13,12 +13,13 @@ import html
 import io
 import json
 import re
+from datetime import datetime
 from urllib.parse import quote
 
 import pandas as pd
 from nicegui import ui
 
-from ...core import ask, ask_followup, ask_quick, ask_summary
+from ...core import ask, ask_followup, ask_history, ask_quick, ask_summary
 from ...errors import ToolkitError
 from ...steps import freshness
 from .. import content, theme
@@ -77,15 +78,57 @@ class _Asker:
         self.blanks: list[str] = []                     # what has been filled into it
         self.state = {"verb": "find", "subject": "clips" if self.clipped else "paragraphs",
                       "roles": ["Narrator"], "rows": [_blank_row()], "groups": []}
-        self.results = _Results(project, fields)
+        self.results = _Results(project, fields, on_asked=self.asked)
+        self.recent_open = False
 
     def draw(self) -> None:
+        self.recent = ui.refreshable(self._recent)
+        self.recent()
         ui.toggle(MODES, value=self.mode, on_change=lambda e: self.switch(e.value)) \
             .props("no-caps").mark("ask-mode")
         self.panel = ui.refreshable(self._panel)
         self.normalise()
         self.panel()
         self.results.draw()
+
+    # --- recent questions ---------------------------------------------------------------------
+
+    def _recent(self) -> None:
+        """Every question asked here, newest first, folded away until it is wanted."""
+        kept = ask_history.recent(self.project)
+        if not kept:
+            return
+        with ui.expansion(f"Recent questions ({len(kept)})", icon="history",
+                          value=self.recent_open,
+                          on_value_change=lambda e: setattr(self, "recent_open", e.value)) \
+                .classes("w-full").props("dense").mark("ask-recent"):
+            for i, a in enumerate(kept):
+                with ui.row().classes("w-full items-center gap-1 no-wrap"):
+                    ui.button(a.title, on_click=lambda _, a=a: self.results.ask(a.question,
+                                                                                title=a.title)) \
+                        .props("flat dense no-caps align=left").classes("flex-1 min-w-0") \
+                        .mark(f"ask-recent-{i}")
+                    ui.label(_when(a.asked)).classes("text-xs opacity-60 shrink-0")
+                    ui.button(icon="close", on_click=lambda _, a=a: self.forget(a.question)) \
+                        .props("flat round dense size=sm") \
+                        .tooltip("Remove this question and its follow-ups") \
+                        .mark(f"ask-forget-{i}")
+            ui.button("Export all", icon="download",
+                      on_click=lambda: download(ask_history.export(self.project),
+                                                "ask_questions.xlsx")) \
+                .props("flat dense no-caps").mark("ask-export-all")
+
+    def asked(self) -> None:
+        self.recent.refresh()
+
+    def forget(self, question: ask.Question) -> None:
+        try:
+            ask_history.forget(self.project, question)
+        except ToolkitError as e:
+            guard(e)
+            return
+        self.recent.refresh()
+        self.results.body.refresh()                     # its follow-ups, if it is showing
 
     def switch(self, mode: str) -> None:
         self.mode = mode
@@ -113,7 +156,6 @@ class _Asker:
                     .classes("text-xs opacity-60")
             if self.quick is not None:
                 self._sentence()
-            self._saved()
 
     def choose(self, quick: ask_quick.Quick | None) -> None:
         self.quick = quick
@@ -163,20 +205,6 @@ class _Asker:
                             on_change=fill)
         box.props("dense outlined").classes("min-w-40").mark(f"ask-blank-{i}")
 
-    def _saved(self) -> None:
-        kept = ask_quick.saved(self.project)
-        if not kept:
-            return
-        ui.label("Your saved questions").classes("text-sm font-medium tk-divide pt-2 w-full")
-        with ui.column().classes("gap-1"):
-            for k in kept:
-                with ui.row().classes("items-center gap-1"):
-                    ui.button(k.button, icon="bookmark",
-                              on_click=lambda _, k=k: self.results.ask(k.question)) \
-                        .props("flat dense no-caps align=left")
-                    ui.button(icon="close", on_click=lambda _, k=k: self.forget(k.button)) \
-                        .props("flat round dense size=sm").tooltip("Remove this saved question")
-
     def ask_quick(self) -> None:
         if any(not v.strip() for v in self.blanks):
             guard(ToolkitError("Fill in every blank first."))
@@ -202,10 +230,6 @@ class _Asker:
             else:
                 shown.append(names.get(v.casefold(), v))
         return shown
-
-    def forget(self, button: str) -> None:
-        ask_quick.forget(self.project, button)
-        self.panel.refresh()
 
     # --- the builder --------------------------------------------------------------------------
 
@@ -248,8 +272,6 @@ class _Asker:
             with ui.row().classes("gap-2"):
                 ui.button("Ask", icon="search", on_click=self.ask_built) \
                     .props("color=primary").mark("ask")
-                ui.button("Save as a quick question", icon="bookmark_add", on_click=self.save) \
-                    .props("flat dense no-caps")
 
     def _row_editor(self, rows: list, i: int, row: dict, joinable: bool, prefix: str = "") -> None:
         options = self.field_options()
@@ -390,22 +412,16 @@ class _Asker:
             return
         self.results.ask(q)
 
-    def save(self) -> None:
-        try:
-            ask_quick.save(self.project, self.built(), self.fields)
-        except ToolkitError as e:
-            guard(e)
-            return
-        ui.notify("Saved. You will find it under Quick question.", type="positive")
-
 
 class _Results:
     """An answer, and the trail of answers opened up from it. Shared by the page and the view."""
 
-    def __init__(self, project, fields: dict[str, ask.Field], preview: bool = True):
+    def __init__(self, project, fields: dict[str, ask.Field], preview: bool = True,
+                 on_asked=None):
         self.project = project
         self.fields = fields
         self.preview = preview          # the page shows the first rows; the view shows them all
+        self.on_asked = on_asked        # told after a new question (not one opened up) is asked
         self.trail: list[tuple[ask.Question, pd.DataFrame, str]] = []
 
     def draw(self) -> None:
@@ -424,9 +440,11 @@ class _Results:
         if not keep_trail:
             self.trail = []
         if not title:
-            quicks = [*ask_quick.builtin(), *ask_quick.saved(self.project)]
-            title = ask_quick.wording(q, quicks, self.fields)
+            title = ask_quick.wording(q, ask_quick.builtin(), self.fields)
         self.trail.append((q, df, title))
+        if not keep_trail and self.on_asked:
+            ask_history.record(self.project, q, title)
+            self.on_asked()
         self.body.refresh()
 
     def back(self) -> None:
@@ -703,10 +721,16 @@ def export_button(df: pd.DataFrame) -> None:
             ui.menu_item("Clear and possible matches", on_click=lambda: download(df))
 
 
-def download(df: pd.DataFrame) -> None:
+def download(df: pd.DataFrame, filename: str = "ask_answer.xlsx") -> None:
     buf = io.BytesIO()
     df.to_excel(buf, index=False)
-    ui.download.content(buf.getvalue(), "ask_answer.xlsx")
+    ui.download.content(buf.getvalue(), filename)
+
+
+def _when(asked: str) -> str:
+    """When a question was last asked, as Recent shows it: the time today, else the date."""
+    t = datetime.fromisoformat(asked).astimezone()
+    return t.strftime("%H:%M") if t.date() == datetime.now().date() else t.strftime("%b %-d")
 
 
 def view_href(question: ask.Question, title: str = "") -> str:

@@ -1,20 +1,16 @@
-"""Quick questions and saved questions: the Ask page's one-click buttons.
+"""Quick questions: the Ask page's ready-made questions, and a question's JSON form.
 
 A quick question is an Ask question with blanks (`BLANK`) for the user to fill, shipped in
-defaults/app/quick_questions.yaml. A saved question is one a user built and kept. It belongs
-to its project and lives in .toolkit/saved_questions.json: a shortcut, not a setting, so it is
-kept out of config.yaml.
+defaults/app/quick_questions.yaml. Questions already asked are kept by `core/ask_history.py`.
 """
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, replace
 from importlib import resources
 
 import yaml
 
 from ..errors import ToolkitError
-from ..project import Project
 from .ask import Field, Question, Row, readback
 
 BLANK = "_"
@@ -26,7 +22,6 @@ class Quick:
     button: str
     asks: str               # the finished question as it reads, one `{}` per blank
     question: Question
-    saved: bool = False
 
 
 def question_from(d: dict) -> Question:
@@ -52,43 +47,6 @@ def builtin() -> list[Quick]:
 
 
 # --- saved questions --------------------------------------------------------------------------
-
-def saved_path(project: Project):
-    return project.toolkit_dir / "saved_questions.json"
-
-
-def saved(project: Project) -> list[Quick]:
-    path = saved_path(project)
-    if not path.exists():
-        return []
-    return [Quick(d["button"], d["button"], question_from(d["question"]), saved=True)
-            for d in json.loads(path.read_text())]
-
-
-def save(project: Project, question: Question, fields: dict[str, Field]) -> Quick:
-    """Keep a finished question as a button, named by how it reads."""
-    if any(BLANK in r.values for r in (*question.rows, *question.groups)):
-        raise ToolkitError("Fill in every blank before saving the question.")
-    button = readback(question, fields)
-    kept = saved(project)
-    if any(k.button == button for k in kept):
-        raise ToolkitError(f"Already saved: {button}")
-    new = Quick(button, button, question, saved=True)
-    _write(project, [*kept, new])
-    return new
-
-
-def forget(project: Project, button: str) -> None:
-    kept = saved(project)
-    if not any(k.button == button for k in kept):
-        raise ToolkitError(f"No saved question called: {button}")
-    _write(project, [k for k in kept if k.button != button])
-
-
-def _write(project: Project, kept: list[Quick]) -> None:
-    saved_path(project).write_text(json.dumps(
-        [{"button": k.button, "question": question_to(k.question)} for k in kept], indent=2) + "\n")
-
 
 # --- filling a template in --------------------------------------------------------------------
 
