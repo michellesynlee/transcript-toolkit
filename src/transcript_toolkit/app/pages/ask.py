@@ -40,7 +40,7 @@ NEEDS_WORDS = {"import": "Import", "label": "Label", "topics tag": "Topics",
 MATCH_HELP = ("Clear: the clip is about it (the top topic score).\n"
               "Possible: it may touch on it (a score between zero and the top).")
 MODES = {"quick": "Quick question", "build": "Build your own"}
-FOUND_BY_WORDS = ("contains", "contains_any", "contains_all", "whole_word")
+FOUND_BY_WORDS = ("contains", "contains_any", "contains_all", "whole_word", "whole_word_any")
 
 
 def _blank_row(join: str = "and") -> dict:
@@ -254,7 +254,8 @@ class _Asker:
                      "“A and B or C” means (A and B) or C.\n\n"
                      "Words match from their start, in any case: “art” finds “artist” but not "
                      "“party”; “communit” finds “community” and “communities”. "
-                     "“Contains the whole word” matches the word exactly.")
+                     "“Contains the whole word” matches the word and its plural, and nothing "
+                     "longer: “mom” finds “mom” and “moms” but not “moment”.")
             if s["verb"] == "compare":
                 ui.label("Compare these groups (one column each):").classes("text-sm mt-2")
                 for i, row in enumerate(s["groups"]):
@@ -645,29 +646,32 @@ def source_name(row: dict) -> str:
     return " · ".join(str(v) for v in parts if v and not pd.isna(v))
 
 
-def marked(text: str, words: list[str]) -> str:
+def marked(text: str, words: list[tuple[str, bool]]) -> str:
     """The text, escaped, with the words it was found by marked: matched the way the search
-    matched them (core/ask.word_pattern), each whole word marked."""
+    matched them (core/ask.word_pattern), each whole word marked. `words` are (word, whole)
+    pairs: a whole-word search marks the word and its plural, never a longer word."""
     out = html.escape(str(text))
-    for w in sorted({w for w in words if w}, key=len, reverse=True):
-        pattern = ask.word_pattern(html.escape(w))
-        out = re.sub(rf"({pattern}\w*)", rf'<mark class="{theme.FOUND}">\1</mark>', out,
+    for w, whole in sorted({p for p in words if p[0]}, key=lambda p: len(p[0]), reverse=True):
+        pattern = ask.word_pattern(html.escape(w), whole) + ("" if whole else r"\w*")
+        out = re.sub(rf"({pattern})", rf'<mark class="{theme.FOUND}">\1</mark>', out,
                      flags=re.IGNORECASE)
     return out
 
 
-def found_words(q: ask.Question) -> dict[str, list[str]]:
-    """The words a question looked for, by the answer column they were found in."""
+def found_words(q: ask.Question) -> dict[str, list[tuple[str, bool]]]:
+    """The words a question looked for, by the answer column they were found in, each with
+    whether it was looked for as a whole word."""
     column = {"words": "text", "label": "label"}
-    found: dict[str, list[str]] = {}
+    found: dict[str, list[tuple[str, bool]]] = {}
     for r in (*q.rows, *q.groups):
         if r.field in column and r.condition in FOUND_BY_WORDS:
-            found.setdefault(column[r.field], []).extend(r.values)
+            whole = r.condition in ask.WHOLE_WORD_CONDITIONS
+            found.setdefault(column[r.field], []).extend((v, whole) for v in r.values)
     return found
 
 
 def results_table(df: pd.DataFrame, clip_text: int | None = None,
-                  found: dict[str, list[str]] | None = None):
+                  found: dict[str, list[tuple[str, bool]]] | None = None):
     """`found`: words to mark, by column. Those cells are sent as HTML, every one of them
     escaped by `marked`; the rest stay plain text."""
     shown = df.copy()
@@ -690,7 +694,7 @@ def results_table(df: pd.DataFrame, clip_text: int | None = None,
     return table
 
 
-def results_cards(df: pd.DataFrame, on_click, found: dict[str, list[str]]) -> None:
+def results_cards(df: pd.DataFrame, on_click, found: dict[str, list[tuple[str, bool]]]) -> None:
     """One card per result, its text at full width: for reading, where a table's narrow column
     would wrap a clip into a ribbon."""
     meta = [c for c in df.columns if c not in ("text", "match")]

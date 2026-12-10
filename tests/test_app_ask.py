@@ -152,7 +152,7 @@ async def test_an_interview_opens_into_its_clips_and_back(user: User, open_tagge
 
 
 def test_marking_escapes_the_transcript():
-    assert marked("<b>School</b> days", ["school"]) == \
+    assert marked("<b>School</b> days", [("school", False)]) == \
         '&lt;b&gt;<mark class="tk-found">School</mark>&lt;/b&gt; days'
 
 
@@ -293,8 +293,14 @@ async def test_nothing_to_summarize_says_so_without_a_button(user: User, open_ta
 
 
 def test_marking_marks_whole_words_the_way_they_matched():
-    assert marked("Communities, a party", ["community", "art"]) == \
+    assert marked("Communities, a party", [("community", False), ("art", False)]) == \
         '<mark class="tk-found">Communities</mark>, a party'
+
+
+def test_a_whole_word_marks_it_and_its_plural_never_a_longer_word():
+    assert marked("Mom, moms and a moment", [("mom", True)]) == \
+        '<mark class="tk-found">Mom</mark>, <mark class="tk-found">moms</mark> and a moment'
+    assert marked("a moment", [("mom", False)]) == 'a <mark class="tk-found">moment</mark>'
 
 
 @pytest.mark.asyncio

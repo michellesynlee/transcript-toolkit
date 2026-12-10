@@ -288,6 +288,10 @@ def test_or_keeps_the_strongest_match(tagged):
                                         "Education mattered to my family."]),
     ("whole_word", ("teach",), []),
     ("whole_word", ("taught",), ["I taught at the election office."]),
+    ("whole_word", ("teacher",), ["I loved school and my teachers."]),       # its plural
+    ("whole_word_any", ("teach", "Kenya"), ["My family moved to Kenya."]),
+    ("whole_word_any", ("teacher", "office"), ["I loved school and my teachers.",
+                                               "I taught at the election office."]),
 ])
 def test_text_conditions(imported, condition, values, expected):
     out = _ask(imported, "find", "paragraphs", ("words", condition, values))
@@ -397,3 +401,20 @@ def test_words_match_from_their_start(imported):
 def test_word_pattern(word, text, hit):
     import re
     assert bool(re.search(ask.word_pattern(word), text, re.IGNORECASE)) is hit
+
+
+@pytest.mark.parametrize("word,text,hit", [
+    ("mom", "my Mom said", True),
+    ("mom", "my mom's house", True),
+    ("mom", "all the moms", True),
+    ("mom", "a moment later", False),
+    ("mom", "momentum", False),
+    ("story", "their stories", True),
+    ("boy", "the boys", True),
+    ("church", "two churches", True),
+    ("class", "night classes", True),
+    ("child", "the children", False),                 # irregular plurals are not guessed
+])
+def test_a_whole_word_is_the_word_or_its_plural(word, text, hit):
+    import re
+    assert bool(re.search(ask.word_pattern(word, whole=True), text, re.IGNORECASE)) is hit

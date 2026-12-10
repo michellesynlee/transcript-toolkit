@@ -69,8 +69,11 @@ CONDITIONS = {
     "contains_any": Condition("contains any of", "texts"),
     "contains_all": Condition("contains all of", "texts"),
     "whole_word": Condition("contains the whole word", "text"),
+    "whole_word_any": Condition("contains any of the whole words", "texts"),
 }
-TEXT_CONDITIONS = ("contains", "not_contains", "contains_any", "contains_all", "whole_word")
+TEXT_CONDITIONS = ("contains", "not_contains", "contains_any", "contains_all", "whole_word",
+                   "whole_word_any")
+WHOLE_WORD_CONDITIONS = ("whole_word", "whole_word_any")
 N_VALUES = {"one": "one value", "text": "one value", "two": "two values",
             "some": "at least one value", "texts": "at least one value"}
 # What a negative condition rules a subject out for having.
@@ -419,21 +422,36 @@ def _paragraph_hit(data: Collection, paras: pd.DataFrame, row: Row) -> pd.Series
 def word_pattern(word: str, whole: bool = False) -> str:
     """Words are matched from their start, ignoring case: "art" finds "artist" but not "party",
     "communit" finds "community" and "communities". A word ending in -y also finds its -ies
-    plural ("community" finds "communities"). `whole` matches the word exactly, and only it."""
+    plural ("community" finds "communities").
+
+    `whole` matches the word and its plural, and nothing longer: "mom" finds "mom", "mom's" and
+    "moms" but not "moment". Only regular plurals: "child" does not find "children"."""
     w = word.strip()
     forms = [re.escape(w)]
-    if not whole and len(w) > 2 and w[-1] in "yY":
+    if whole:
+        forms.append(re.escape(plural(w)))
+    elif len(w) > 2 and w[-1] in "yY":
         forms.append(re.escape(w[:-1]) + "ies")
     return rf"\b(?:{'|'.join(forms)})" + (r"\b" if whole else "")
 
 
+def plural(word: str) -> str:
+    """The regular English plural: story -> stories, boy -> boys, church -> churches, mom -> moms."""
+    low = word.lower()
+    if len(low) > 1 and low.endswith("y") and low[-2] not in "aeiou":
+        return word[:-1] + "ies"
+    if low.endswith(("s", "x", "z", "ch", "sh")):
+        return word + "es"
+    return word + "s"
+
+
 def _text_hit(text: pd.Series, row: Row) -> pd.Series:
-    whole = row.condition == "whole_word"
+    whole = row.condition in WHOLE_WORD_CONDITIONS
     hits = [text.str.contains(word_pattern(v, whole), case=False, regex=True)
             for v in row.values]
     if row.condition == "contains_all":
         return pd.concat(hits, axis=1).all(axis=1)
-    return pd.concat(hits, axis=1).any(axis=1)          # contains, any of, whole word
+    return pd.concat(hits, axis=1).any(axis=1)          # contains, any of, whole word(s)
 
 
 def _topic_strength(data: Collection, base: _Base, row: Row) -> pd.Series:
