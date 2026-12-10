@@ -1699,6 +1699,16 @@ $ toolkit ask summarize
   --project DIR — workspace directory (default: walk up from the current directory)
   --question JSON — the question, as the Ask page writes it
   --title TEXT — the question as it reads on the page (default: its plain-words form)
+  --all — read every passage, not only the clearest (max_clips in advanced/ask.yaml)
+  --yes — skip the cost confirmation prompt
+
+$ toolkit ask followup
+  a follow-up question about an AI summary's passages (costs one call)
+  --project DIR — workspace directory (default: walk up from the current directory)
+  --question JSON — the question the summary answers, as the Ask page writes it
+  --title TEXT — that question as it reads on the page (default: its plain-words form)
+  --all — follow up the summary that read every passage
+  --text TEXT — the follow-up question
   --yes — skip the cost confirmation prompt
 
 $ toolkit topics

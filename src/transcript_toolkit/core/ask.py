@@ -120,7 +120,8 @@ class Question:
 
 # What a project made before Ask existed is missing, copied in on first use. Never overwrites.
 NEW_FILES = (("scaffold/advanced/ask.yaml", "advanced/ask.yaml"),
-             ("prompts/ask_summary.md", "prompts/ask_summary.md"))
+             ("prompts/ask_summary.md", "prompts/ask_summary.md"),
+             ("prompts/ask_followup.md", "prompts/ask_followup.md"))
 
 
 def add_missing_files(project: Project) -> list[str]:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import pandas as pd
 
@@ -81,13 +82,20 @@ def passages(project: Project, q: ask.Question, answer: pd.DataFrame) -> pd.Data
     return found.reset_index(drop=True)
 
 
-def material(found: pd.DataFrame, title: str, max_clips: int) -> Material:
+def material(found: pd.DataFrame, title: str, max_clips: int | None,
+             numbered: bool = False) -> Material:
     """The question and its passages, clearest first, as the model reads them. Compare's groups
-    share the allowance and are sent group by group."""
+    share the allowance and are sent group by group. `max_clips` None reads them all.
+
+    `numbered` heads each passage `P<n>`, its place in `found` counted from 1, so a follow-up
+    answer can point at it. The summary's passages are not numbered: its text is its cache key."""
+    found = found.reset_index(drop=True)
+
     def blocks(frame: pd.DataFrame) -> str:
         out = []
-        for r in frame.fillna("").astype(str).to_dict("records"):
-            head = " · ".join(v for v in (r.get("clip") or r.get("session"), r.get("interview"),
+        for i, r in zip(frame.index, frame.fillna("").astype(str).to_dict("records")):
+            head = " · ".join(v for v in (f"P{i + 1}" if numbered else "",
+                                          r.get("clip") or r.get("session"), r.get("interview"),
                                           r.get("speaker"), r.get("label")) if v)
             out.append(f"[{head}]\n{r['text']}")
         return "\n\n".join(out)
@@ -98,7 +106,7 @@ def material(found: pd.DataFrame, title: str, max_clips: int) -> Material:
 
     if "group" in found.columns:
         groups = list(dict.fromkeys(found["group"]))
-        per = max(1, max_clips // len(groups))
+        per = len(found) if max_clips is None else max(1, max_clips // len(groups))
         parts, n_read = [], 0
         for g in groups:
             frame = found[found["group"] == g]
@@ -109,7 +117,7 @@ def material(found: pd.DataFrame, title: str, max_clips: int) -> Material:
         content = (f"Question: {title}\n\nThe passages come in {len(groups)} groups to compare."
                    f"\n\n" + "\n\n".join(parts))
         return Material(len(found), n_read, content)
-    kept = found.head(max_clips)
+    kept = found if max_clips is None else found.head(max_clips)
     note = more(found, kept)
     content = (f"Question: {title}\n\n" + (f"{note}\n\n" if note else "")
                + "Passages:\n\n" + blocks(kept))
@@ -162,18 +170,46 @@ class Prepared:
     instructions: str
     material: Material
     key: str
+    title: str
+    found: pd.DataFrame             # every passage behind the answer, clearest first
+    read_all: bool                  # whether all of them are read, or the clearest max_clips
 
 
 def prepare(project: Project, question: ask.Question, title: str,
-            answer: pd.DataFrame | None = None) -> Prepared:
+            answer: pd.DataFrame | None = None, read_all: bool = False) -> Prepared:
     """Everything the call needs, from the question: what both the page and the command read.
     `answer` saves answering the question again when the caller already has."""
+    answer = ask.answer(project, question) if answer is None else answer
+    return _prepared(project, passages(project, question, answer), title, read_all)
+
+
+def choices(project: Project, question: ask.Question, title: str,
+            answer: pd.DataFrame) -> tuple[Prepared, Prepared | None]:
+    """The summaries on offer: of the clearest `max_clips` passages, and of all of them when
+    there are more than that (None when there are not: the first already reads them all)."""
+    found = passages(project, question, answer)
+    clearest = _prepared(project, found, title, read_all=False)
+    if clearest.material.n_read == clearest.material.n_found:
+        return clearest, None
+    return clearest, _prepared(project, found, title, read_all=True)
+
+
+def _prepared(project: Project, found: pd.DataFrame, title: str, read_all: bool) -> Prepared:
     cfg = settings(project)
     instructions = load_prompt(project, cfg["prompt"])
-    answer = ask.answer(project, question) if answer is None else answer
-    m = material(passages(project, question, answer), title, int(cfg["max_clips"]))
+    m = material(found, title, None if read_all else int(cfg["max_clips"]))
     key = cache_key(cfg["model"], cfg["reasoning"], cfg["verbosity"], instructions, m.user_content)
-    return Prepared(cfg, instructions, m, key)
+    return Prepared(cfg, instructions, m, key, title, found.reset_index(drop=True), read_all)
+
+
+def read_words(p: Prepared) -> str:
+    """Which passages a summary reads, as the page and the command's question both say it."""
+    m = p.material
+    if p.read_all:
+        return f"all {m.n_read} passages"
+    if m.n_read < m.n_found:
+        return f"the clearest {m.n_read} of {m.n_found} passages"
+    return f"{m.n_read} passage{'s' if m.n_read != 1 else ''}"
 
 
 def saved(project: Project, prepared: Prepared) -> str | None:
@@ -202,12 +238,19 @@ def estimate(project: Project, prepared: Prepared) -> Estimate:
     """About what one call will cost. Output is measured from this project's earlier summary
     calls with the same model once there are any, and taken from settings until then."""
     cfg = prepared.cfg
-    tokens_in = (len(prepared.instructions) + len(prepared.material.user_content)) // CHARS_PER_TOKEN
-    earlier = [r for r in latest_records(cache_path(project), "cache_key").values()
-               if r.get("model") == cfg["model"]]
+    return estimate_call(cache_path(project), cfg["model"], int(cfg["expected_output_tokens"]),
+                         prepared.instructions, prepared.material.user_content)
+
+
+def estimate_call(cache: Path, model: str, expected_output_tokens: int, instructions: str,
+                  user_content: str) -> Estimate:
+    """About what a call will cost: what it sends, plus an answer as long as this cache's earlier
+    answers from the same model, or `expected_output_tokens` before there are any."""
+    tokens_in = (len(instructions) + len(user_content)) // CHARS_PER_TOKEN
+    earlier = [r for r in latest_records(cache, "cache_key").values() if r.get("model") == model]
     tokens_out = (sum(r["usage"].get("output_tokens") or 0 for r in earlier) // len(earlier)
-                  if earlier else int(cfg["expected_output_tokens"]))
-    rates = costmod.pricing().get(cfg["model"])
+                  if earlier else expected_output_tokens)
+    rates = costmod.pricing().get(model)
     usd = costmod.cost(tokens_in, 0, tokens_out, rates["standard"]) if rates else None
     return Estimate(tokens_in + tokens_out, usd)
 

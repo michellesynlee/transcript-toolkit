@@ -320,3 +320,127 @@ async def test_after_tagging_it_names_the_move_still_to_run(user: User, open_tag
     await user.open("/ask")
     await user.should_see("1 more once you run “Expand regions into countries” on the "
                           "Locations page.")
+
+
+# --- reading all, and follow-ups --------------------------------------------------------------
+
+EDUCATION = Question("find", "clips", (Row("topic:main", "might_talk_about", ("Education",)),))
+EDUCATION_TITLE = "Find clips where topic might be Education (narrators)"
+
+
+def _save_summary(project, read_all: bool = False) -> None:
+    from transcript_toolkit.core import ask_summary
+    from transcript_toolkit.core.cache import JsonlAppender
+
+    p = ask_summary.prepare(project, EDUCATION, EDUCATION_TITLE, read_all=read_all)
+    JsonlAppender(ask_summary.cache_path(project)).append(
+        {"cache_key": p.key, "summary": "Ann loved school.", "ts": "2026-10-22T00:00:00",
+         "model": "gpt-5.6-luna", "usage": {"input_tokens": 1, "output_tokens": 1}})
+
+
+def _save_followup(project, question: str, answer: str) -> None:
+    from transcript_toolkit.core import ask_followup, ask_summary
+    from transcript_toolkit.core.cache import JsonlAppender
+
+    summary = ask_summary.prepare(project, EDUCATION, EDUCATION_TITLE)
+    f = ask_followup.prepare(project, summary, "Ann loved school.", question)
+    JsonlAppender(ask_followup.cache_path(project)).append(
+        {"cache_key": f.key, "question": question, "answer": answer, "ts": "2026-10-22T00:00:00",
+         "model": "gpt-5.6-luna", "usage": {"input_tokens": 1, "output_tokens": 1}})
+    ask_followup.remember(project, summary.key, f.key)
+
+
+async def _ask_education(user: User) -> None:
+    await user.open("/ask")
+    await choose(user, "ask-mode", "build")
+    await choose(user, "ask-field-0", "topic:main")
+    await choose(user, "ask-condition-0", "might_talk_about")
+    await choose(user, "ask-value-0-0", "Education")
+    user.find(marker="ask").click()
+    await asyncio.sleep(0.2)
+
+
+def _read_at_most(project, n: int) -> None:
+    path = project.advanced_dir / "ask.yaml"
+    path.write_text(path.read_text().replace("max_clips: 40", f"max_clips: {n}"))
+
+
+@pytest.mark.asyncio
+async def test_more_passages_than_the_clearest_offers_both(user: User, open_tagged):
+    _read_at_most(open_tagged, 2)
+    await _ask_education(user)
+    clearest = user.find(marker="ask-summary").elements.pop()
+    every = user.find(marker="ask-summary-all").elements.pop()
+    assert clearest.props["label"].startswith("Read the clearest 2 (about ")
+    assert every.props["label"].startswith("Read all 3 (about ")
+    await user.should_see("A summary reads the clearest 2 of 3 passages unless you choose all")
+
+
+@pytest.mark.asyncio
+async def test_after_the_clearest_reading_all_is_still_offered(user: User, open_tagged):
+    _read_at_most(open_tagged, 2)
+    _save_summary(open_tagged)
+    await _ask_education(user)
+    await user.should_see("AI summary of the clearest 2 of 3 passages")
+    await user.should_not_see(marker="ask-summary")
+    await user.should_see(marker="ask-summary-all")
+
+
+@pytest.mark.asyncio
+async def test_once_all_are_read_that_summary_is_shown_and_nothing_more_offered(
+        user: User, open_tagged):
+    _read_at_most(open_tagged, 2)
+    _save_summary(open_tagged, read_all=True)
+    await _ask_education(user)
+    await user.should_see("AI summary of all 3 passages")
+    await user.should_not_see(marker="ask-summary")
+    await user.should_not_see(marker="ask-summary-all")
+
+
+@pytest.mark.asyncio
+async def test_a_follow_up_says_what_it_costs_and_runs_the_real_command(
+        user: User, open_tagged, monkeypatch):
+    import sys
+
+    from transcript_toolkit.app import jobs
+    monkeypatch.setattr(CONTEXT, "jobs", jobs.JobManager())
+    monkeypatch.setattr(jobs, "CHILD_COMMAND", [
+        sys.executable, "-u", "-c", "import sys; print('RAN', ' '.join(sys.argv[1:]))"])
+    _save_summary(open_tagged)
+    await _ask_education(user)
+    await user.should_see("cannot search the collection")
+    button = user.find(marker="ask-followup").elements.pop()
+    assert button.props["label"].startswith("Ask (about ") and "$" in button.props["label"]
+    user.find(marker="ask-followup").click()                     # nothing typed: refused
+    await user.should_see("Type a follow-up question first.")
+    assert CONTEXT.jobs.current is None
+    await type_into(user, "ask-followup-text", "What were they angry about?")
+    user.find(marker="ask-followup").click()
+    await asyncio.sleep(1.5)
+    job = CONTEXT.jobs.current
+    assert job is not None and job.command.startswith("toolkit ask followup --question ")
+    assert "What were they angry about?" in job.command and "--yes" not in job.command
+
+
+@pytest.mark.asyncio
+async def test_the_conversation_shows_its_sources_and_can_start_over(user: User, open_tagged):
+    _save_summary(open_tagged)
+    _save_followup(open_tagged, "Who loved school?", "Ann did [P1].")
+    await _ask_education(user)
+    await user.should_see("Who loved school?")
+    await user.should_see("Ann did [P1].")
+    user.find(marker="ask-source-1").click()                     # opens it in its transcript
+    await user.should_see(marker="ask-passage")
+    user.find(marker="ask-start-over").click()
+    await user.should_not_see("Who loved school?")
+    await user.should_see("Ann loved school.")                    # the summary stays
+
+
+@pytest.mark.asyncio
+async def test_the_new_tab_shows_the_conversation_without_the_box(user: User, open_tagged):
+    _save_summary(open_tagged)
+    _save_followup(open_tagged, "Who loved school?", "Ann did [P1].")
+    await user.open(view_href(EDUCATION, EDUCATION_TITLE))
+    await user.should_see("Ann did [P1].")
+    await user.should_not_see(marker="ask-followup")
+    await user.should_not_see(marker="ask-start-over")

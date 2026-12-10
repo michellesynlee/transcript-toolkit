@@ -18,7 +18,7 @@ from urllib.parse import quote
 import pandas as pd
 from nicegui import ui
 
-from ...core import ask, ask_quick, ask_summary
+from ...core import ask, ask_followup, ask_quick, ask_summary
 from ...errors import ToolkitError
 from ...steps import freshness
 from .. import content, theme
@@ -478,29 +478,96 @@ class _Results:
 
     def _summary(self, q: ask.Question, df: pd.DataFrame, title: str) -> None:
         """What the passages behind the answer say: the saved summary when this was asked
-        before, else the button that pays for one. Nothing when there is nothing to read."""
+        before, with its follow-up conversation, else the buttons that pay for one. When there
+        are more passages than a summary reads by default, reading them all is offered too.
+        Nothing when there is nothing to read."""
         if df.empty or not ask_summary.has_positive(q):
             return
         try:
             ask_summary.add_missing_files(self.project)
-            prepared = ask_summary.prepare(self.project, q, title, answer=df)
+            clearest, every = ask_summary.choices(self.project, q, title, df)
         except ToolkitError as e:
             ui.label(f"No AI summary: {e}").classes("text-xs opacity-60")
             return
-        if prepared.material.n_read == 0:
+        if clearest.material.n_read == 0:
             return
-        said = ask_summary.saved(self.project, prepared)
-        if said:
-            summary_card(said, prepared.material)
+        said = {p.key: ask_summary.saved(self.project, p) for p in (clearest, every) if p}
+        chosen = next((p for p in (every, clearest) if p and said[p.key]), None)
+        question_json = json.dumps(ask_quick.question_to(q))
+        if chosen:
+            summary_card(said[chosen.key], chosen)
+            self._followups(chosen, said[chosen.key], q, question_json, title)
+        if not self.preview:                            # the new tab only shows what is saved
             return
-        if not self.preview:                            # the new tab only shows a saved one
+        offers = [p for p in (clearest, every) if p and not said[p.key]
+                  and not (chosen and chosen.read_all)]     # all read: nothing more to offer
+        if not offers:
             return
-        cost = ask_summary.describe(ask_summary.estimate(self.project, prepared))
-        argv = content.ask_summary_argv(json.dumps(ask_quick.question_to(q)), title)
-        ui.button(f"Read AI summary ({cost})", icon="auto_awesome",
-                  on_click=lambda: launch(content.ASK_SUMMARY_TITLE, argv, HREF)) \
-            .props("outline dense no-caps").mark("ask-summary")
+        with ui.row().classes("gap-2"):
+            for p in offers:
+                cost = ask_summary.describe(ask_summary.estimate(self.project, p))
+                words = ("Read AI summary" if every is None else
+                         f"Read all {p.material.n_read}" if p.read_all else
+                         f"Read the clearest {p.material.n_read}")
+                argv = content.ask_summary_argv(question_json, title, read_all=p.read_all)
+                ui.button(f"{words} ({cost})", icon="auto_awesome",
+                          on_click=lambda _, a=argv: launch(content.ASK_SUMMARY_TITLE, a, HREF)) \
+                    .props("outline dense no-caps") \
+                    .mark("ask-summary-all" if p.read_all else "ask-summary")
+        if every and not chosen:
+            ui.label(f"A summary reads the clearest {clearest.material.n_read} of "
+                     f"{clearest.material.n_found} passages unless you choose all of them.") \
+                .classes("text-xs opacity-60")
         run_status(titles=[content.ASK_SUMMARY_TITLE], on_finished=self.body.refresh)
+
+    def _followups(self, summary: ask_summary.Prepared, said: str, q: ask.Question,
+                   question_json: str, title: str) -> None:
+        """The conversation under a summary, each answer with the passages it points at, and
+        (on the page, not the new tab) the box that asks the next question."""
+        turns = ask_followup.thread(self.project, summary.key)
+        found = summary.found
+        for i, t in enumerate(turns):
+            with ui.column().classes("w-full gap-1 pl-3 border-l-2").mark(f"ask-turn-{i}"):
+                ui.label(t.question).classes("text-sm font-medium")
+                ui.label(t.answer).classes("text-sm")
+                cited = ask_followup.sources(t.answer, len(found))
+                if cited:
+                    with ui.row().classes("gap-1 items-center"):
+                        ui.label("Read:").classes("text-xs opacity-60")
+                        for n in cited:
+                            row = found.iloc[n - 1].to_dict()
+                            ui.button(f"P{n} · {source_name(row)}",
+                                      on_click=lambda _, r=row: self.show_transcript(r, q)) \
+                                .props("flat dense no-caps size=sm").mark(f"ask-source-{n}")
+        if not self.preview:
+            return
+        if turns:
+            ui.button("Start over", icon="restart_alt",
+                      on_click=lambda: self._start_over(summary.key)) \
+                .props("flat dense no-caps").mark("ask-start-over")
+        cost = ask_summary.describe(ask_followup.estimate(
+            self.project, ask_followup.prepare(self.project, summary, said, "")))
+
+        async def ask_it() -> None:
+            text = (box.value or "").strip()
+            if not text:
+                ui.notify("Type a follow-up question first.")
+                return
+            await launch(content.ASK_FOLLOWUP_TITLE,
+                         content.ask_followup_argv(question_json, title, text,
+                                                   read_all=summary.read_all), HREF)
+
+        with ui.row().classes("w-full items-center gap-2 no-wrap"):
+            box = ui.input(placeholder=FOLLOWUP_PLACEHOLDER).classes("flex-1") \
+                .on("keydown.enter", ask_it).mark("ask-followup-text")
+            ui.button(f"Ask ({cost})", icon="send", on_click=ask_it) \
+                .props("outline dense no-caps").mark("ask-followup")
+        ui.label(FOLLOWUP_HINT).classes("text-xs opacity-60")
+        run_status(titles=[content.ASK_FOLLOWUP_TITLE], on_finished=self.body.refresh)
+
+    def _start_over(self, summary_key: str) -> None:
+        ask_followup.clear(self.project, summary_key)
+        self.body.refresh()
 
     def open(self, result: dict, q: ask.Question) -> None:
         if "clip" in result or "paragraph" in result:
@@ -541,13 +608,23 @@ CAUTION = ("This is an AI's reading of the passages below. It can be wrong, or l
            "out: read the passages themselves before relying on it.")
 
 
-def summary_card(summary: str, m: ask_summary.Material) -> None:
-    read = (f"the clearest {m.n_read} of {m.n_found} passages" if m.n_read < m.n_found
-            else f"{m.n_read} passage{'s' if m.n_read != 1 else ''}")
+FOLLOWUP_PLACEHOLDER = "Ask a follow-up about these passages, e.g. what were those few angry about?"
+FOLLOWUP_HINT = ("The AI answers from the passages the summary read and cannot search the "
+                 "collection: for other people or subjects, ask a new question above.")
+
+
+def summary_card(summary: str, p: ask_summary.Prepared) -> None:
     with ui.card().classes(f"w-full gap-1 {theme.NOTE}").mark("ask-summary-card"):
-        ui.label(f"AI summary of {read}").classes("text-xs font-medium opacity-70")
+        ui.label(f"AI summary of {ask_summary.read_words(p)}") \
+            .classes("text-xs font-medium opacity-70")
         ui.label(summary).classes("text-base")
         ui.label(CAUTION).classes("text-xs opacity-70")
+
+
+def source_name(row: dict) -> str:
+    """A passage as a follow-up answer's link names it: who, where, and what it is about."""
+    parts = [row.get("speaker"), row.get("interview"), row.get("label")]
+    return " · ".join(str(v) for v in parts if v and not pd.isna(v))
 
 
 def marked(text: str, words: list[str]) -> str:

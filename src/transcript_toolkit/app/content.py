@@ -153,12 +153,21 @@ IMPORT = Action(
 # The Ask page's one paid move: a sentence on what an answer's passages say. The question goes
 # as the JSON the page keeps it in; the cost question is the CLI's, as for every full run.
 ASK_SUMMARY_TITLE = "AI summary"
+# Its other paid move: a question about the passages that summary read.
+ASK_FOLLOWUP_TITLE = "Follow-up question"
 # Paid calls that are not a pipeline step, as the cost report names them (by cache file).
-SPEND_NAMES = {"ask": "Ask · AI summaries"}
+SPEND_NAMES = {"ask": "Ask · AI summaries", "ask_followup": "Ask · follow-up questions"}
 
 
-def ask_summary_argv(question_json: str, title: str) -> list[str]:
-    return ["ask", "summarize", "--question", question_json, "--title", title]
+def ask_summary_argv(question_json: str, title: str, read_all: bool = False) -> list[str]:
+    return ["ask", "summarize", "--question", question_json, "--title", title,
+            *(["--all"] if read_all else [])]
+
+
+def ask_followup_argv(question_json: str, title: str, text: str,
+                      read_all: bool = False) -> list[str]:
+    return ["ask", "followup", "--question", question_json, "--title", title, "--text", text,
+            *(["--all"] if read_all else [])]
 
 
 STEPS: tuple[Step, ...] = (

@@ -18,3 +18,10 @@ max_clips: 40                     # the clearest this many are read; the summary
 expected_output_tokens: 800
 poll_interval_s: 4
 max_total_wait_s: 300
+
+# --- follow-up questions on a summary (`toolkit ask followup`) ---
+# Asked with the summary's model and settings above, about the same passages it read.
+followup_prompt: ask_followup.md  # in prompts/
+# What the estimate on the button assumes a follow-up answer costs in output tokens, until this
+# project has asked one to measure it by.
+followup_expected_output_tokens: 1200

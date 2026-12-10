@@ -22,9 +22,9 @@ def fake_model(monkeypatch):
 
     def call_llm(client, model, reasoning, verbosity, schema, instructions, content, *a, **k):
         calls.append(content)
-        return {"summary": "They loved school."}, {"input_tokens": 900, "output_tokens": 300,
-                                                   "reasoning_tokens": 200,
-                                                   "cached_input_tokens": 0}
+        return ({"summary": "They loved school.", "answer": "Ann loved her teachers [P1, P9]."},
+                {"input_tokens": 900, "output_tokens": 300,
+                 "reasoning_tokens": 200, "cached_input_tokens": 0})
 
     monkeypatch.setattr(step, "call_llm", call_llm)
     monkeypatch.setattr(step, "openai_client", lambda root: object())

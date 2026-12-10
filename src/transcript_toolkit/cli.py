@@ -175,8 +175,21 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the question, as the Ask page writes it")
     pa.add_argument("--title", metavar="TEXT", default=None,
                     help="the question as it reads on the page (default: its plain-words form)")
+    pa.add_argument("--all", action="store_true", dest="read_all",
+                    help="read every passage, not only the clearest (max_clips in advanced/ask.yaml)")
     pa.add_argument("--yes", action="store_true", help="skip the cost confirmation prompt")
     pa.set_defaults(func=cmd_ask_summarize)
+    pa = asub.add_parser("followup", parents=[common],
+                         help="a follow-up question about an AI summary's passages (costs one call)")
+    pa.add_argument("--question", metavar="JSON", required=True,
+                    help="the question the summary answers, as the Ask page writes it")
+    pa.add_argument("--title", metavar="TEXT", default=None,
+                    help="that question as it reads on the page (default: its plain-words form)")
+    pa.add_argument("--all", action="store_true", dest="read_all",
+                    help="follow up the summary that read every passage")
+    pa.add_argument("--text", metavar="TEXT", required=True, help="the follow-up question")
+    pa.add_argument("--yes", action="store_true", help="skip the cost confirmation prompt")
+    pa.set_defaults(func=cmd_ask_followup)
 
     p = sub.add_parser("topics", parents=[common],
                        help="score clips against your topic list(s), roll up to interview tags")
@@ -422,7 +435,15 @@ def cmd_summarize(args) -> None:
 def cmd_ask_summarize(args) -> None:
     from .steps.ask_summary import run_ask_summary
 
-    run_ask_summary(_project(args), args.question, title=args.title, yes=args.yes)
+    run_ask_summary(_project(args), args.question, title=args.title, yes=args.yes,
+                    read_all=args.read_all)
+
+
+def cmd_ask_followup(args) -> None:
+    from .steps.ask_followup import run_ask_followup
+
+    run_ask_followup(_project(args), args.question, args.text, title=args.title,
+                     read_all=args.read_all, yes=args.yes)
 
 
 def cmd_summarize_annotate(args) -> None:
