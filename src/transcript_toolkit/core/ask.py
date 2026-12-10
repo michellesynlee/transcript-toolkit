@@ -560,7 +560,7 @@ def _paragraph_rows(data: Collection, base: _Base, strength: pd.Series) -> pd.Da
 def _clip_rows(data: Collection, strength: pd.Series) -> pd.DataFrame:
     c = data.clips.loc[strength.index]
     text = (data.clipped.sort_values(["interview_id", "paragraph_idx"])
-            .groupby("clip_id")["speech"].agg("\n\n".join))
+            .groupby("clip_id").apply(_clip_text, include_groups=False))
     out = pd.DataFrame({"clip": c.index, "interview": c["interview_key"],
                         "session": c["interview_id"], "start": c["start_ts"], "end": c["end_ts"]},
                        index=c.index)
@@ -571,6 +571,16 @@ def _clip_rows(data: Collection, strength: pd.Series) -> pd.DataFrame:
     out["_start"] = c["start_paragraph_idx"]
     return _ranked(out, strength, ["session", "_start"]).drop(columns="_start") \
         .reset_index(drop=True)
+
+
+def _clip_text(paras: pd.DataFrame) -> str:
+    """A clip as a script: `Speaker: speech`, the name given again only when the speaker
+    changes. A clip's paragraphs read without it as one voice."""
+    lines, last = [], None
+    for speaker, speech in zip(paras["speaker_label"], paras["speech"]):
+        lines.append(speech if speaker == last else f"{speaker}: {speech}")
+        last = speaker
+    return "\n\n".join(lines)
 
 
 def _subject_rows(data: Collection, base: _Base, strength: pd.Series, subject: str) -> pd.DataFrame:

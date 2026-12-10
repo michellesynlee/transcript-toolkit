@@ -212,8 +212,16 @@ def test_label_region_location(tagged):
 def test_clip_rows_carry_label_and_text(tagged):
     out = _ask(tagged, "find", "clips", ("topic:main", "talks_about", ("Family",)))
     first = out.iloc[0]
-    assert first["label"] == "moving to Kenya" and first["text"] == "My family moved to Kenya."
+    assert first["label"] == "moving to Kenya" and first["text"] == "Ann: My family moved to Kenya."
     assert out.iloc[1]["start"] == ""                        # untimed: no time, not a guess
+
+
+def test_clip_text_names_each_speaker_when_they_change(tagged):
+    out = _ask(tagged, "find", "clips", ("words", "contains", ("school",)))
+    assert out.iloc[0]["text"] == "Q: Tell me about school.\n\nAnn: I loved school and my teachers."
+    paras = pd.DataFrame({"speaker_label": ["Q", "Ann", "Ann", "Q"],
+                          "speech": ["Where?", "Here.", "And there.", "Why?"]})
+    assert ask._clip_text(paras) == "Q: Where?\n\nAnn: Here.\n\nAnd there.\n\nQ: Why?"
 
 
 # --- count and compare ------------------------------------------------------------------------
