@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .. import __version__
 
-VERSION_URL = ("https://raw.githubusercontent.com/MarlonKegel/transcript-toolkit/"
+VERSION_URL = ("https://raw.githubusercontent.com/michellesynlee/transcript-toolkit/"
                "main/src/transcript_toolkit/__init__.py")
 CHECK_EVERY_S = 24 * 60 * 60
 FETCH_TIMEOUT_S = 2.0

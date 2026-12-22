@@ -115,7 +115,7 @@ def toolkit_command() -> Path:
             return candidate.resolve()
     raise ToolkitError(
         "Cannot find the `toolkit` command to point the launcher at. Install the toolkit with:\n"
-        "  uv tool install git+https://github.com/MarlonKegel/transcript-toolkit.git\n"
+        "  uv tool install git+https://github.com/michellesynlee/transcript-toolkit.git\n"
         "then run this again.")
 
 

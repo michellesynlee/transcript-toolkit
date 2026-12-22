@@ -1,4 +1,4 @@
-# Publishes the docs as a plain website, so `marlonkegel.github.io/transcript-toolkit` can be
+# Publishes the docs as a plain website, so `michellesynlee.github.io/transcript-toolkit` can be
 # pasted into a chat assistant (ordinary web pages are far more fetchable than github.com's
 # JavaScript-rendered file views). It also serves llms.txt / llms-full.txt from the site root.
 #

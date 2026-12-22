@@ -4,7 +4,7 @@ You are assisting a user of **transcript-toolkit** inside one of its project wor
 toolkit processes oral-history interview transcripts (docx) through LLM steps: import → clip →
 label / summarize → topics / locations → export. To read the full documentation, run
 `toolkit docs` — it writes every doc page plus the complete command reference as one markdown
-file into the current folder (the repo is https://github.com/MarlonKegel/transcript-toolkit).
+file into the current folder (the repo is https://github.com/michellesynlee/transcript-toolkit).
 
 The user may be working in the app (`toolkit app`) rather than in a terminal. It is the same
 toolkit — every button runs one of these commands and shows it on screen — so anything you

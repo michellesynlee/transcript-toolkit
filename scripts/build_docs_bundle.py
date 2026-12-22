@@ -27,14 +27,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = re.search(r'__version__\s*=\s*"([^"]+)"',
                     (ROOT / "src" / "transcript_toolkit" / "__init__.py").read_text()).group(1)
-RAW_BASE = "https://raw.githubusercontent.com/MarlonKegel/transcript-toolkit/main"
-PAGES_URL = "https://marlonkegel.github.io/transcript-toolkit"
+RAW_BASE = "https://raw.githubusercontent.com/michellesynlee/transcript-toolkit/main"
+PAGES_URL = "https://michellesynlee.github.io/transcript-toolkit"
 
 # A handshake: an assistant that really fetched this file can quote the token, so a user
 # can tell at a glance whether "I read the documentation" was true. The failure mode we are
 # guarding against is a confident answer from an assistant that never fetched anything.
 READ_TOKEN = f"[transcript-toolkit docs v{VERSION}]"
-REPO_URL = "https://github.com/MarlonKegel/transcript-toolkit"
+REPO_URL = "https://github.com/michellesynlee/transcript-toolkit"
 
 # Pipeline order, because that is the order questions arrive in.
 DOCS: list[tuple[str, str]] = [

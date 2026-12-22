@@ -14,7 +14,7 @@ from .. import __version__
 from ..errors import ToolkitError
 
 DEFAULT_FILENAME = "transcript-toolkit-docs.md"
-BUNDLE_URL = ("https://raw.githubusercontent.com/MarlonKegel/transcript-toolkit/"
+BUNDLE_URL = ("https://raw.githubusercontent.com/michellesynlee/transcript-toolkit/"
               "main/llms-full.txt")
 
 

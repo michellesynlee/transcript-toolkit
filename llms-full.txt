@@ -7,8 +7,8 @@ Built for non-technical researchers: every step is demo-first, idempotent, and r
 This file is the ENTIRE documentation set, concatenated for you to read in one go. It is
 generated from the repository, so it matches the current version.
 
-Repository: https://github.com/MarlonKegel/transcript-toolkit
-Install:    uv tool install git+https://github.com/MarlonKegel/transcript-toolkit.git
+Repository: https://github.com/michellesynlee/transcript-toolkit
+Install:    uv tool install git+https://github.com/michellesynlee/transcript-toolkit.git
 Command:    toolkit
 
 ------------------------------------------------------------------------------------------------
@@ -86,7 +86,7 @@ Paste this into a new chat:
 
 ```
 Read the documentation at this link, then answer my questions about this toolkit:
-https://raw.githubusercontent.com/MarlonKegel/transcript-toolkit/main/llms-full.txt
+https://raw.githubusercontent.com/michellesynlee/transcript-toolkit/main/llms-full.txt
 ```
 
 That link is the entire documentation — every page, plus a complete list of every command and
@@ -109,7 +109,7 @@ have installed.
 
 ```sh
 # one-time install (see docs/SETUP.md for the full Mac walkthrough, incl. installing uv)
-uv tool install git+https://github.com/MarlonKegel/transcript-toolkit.git
+uv tool install git+https://github.com/michellesynlee/transcript-toolkit.git
 ```
 
 Point-and-click from here on — one more command puts **Transcript Toolkit** in your
@@ -179,7 +179,7 @@ Close the Terminal window and open a new one afterwards (so the `uv` command is 
 ## 3. Install the toolkit
 
 ```sh
-uv tool install git+https://github.com/MarlonKegel/transcript-toolkit.git
+uv tool install git+https://github.com/michellesynlee/transcript-toolkit.git
 ```
 
 Check it worked:

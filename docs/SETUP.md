@@ -27,7 +27,7 @@ Close the Terminal window and open a new one afterwards (so the `uv` command is 
 ## 3. Install the toolkit
 
 ```sh
-uv tool install git+https://github.com/MarlonKegel/transcript-toolkit.git
+uv tool install git+https://github.com/michellesynlee/transcript-toolkit.git
 ```
 
 Check it worked:

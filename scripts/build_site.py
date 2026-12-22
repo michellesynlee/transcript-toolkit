@@ -62,7 +62,7 @@ NAV = """<nav><div class="wrap">
 <a href="{root}docs/CONFIG.html">Config</a>
 <a href="{root}docs/TROUBLESHOOTING.html">Troubleshooting</a>
 <a href="{root}llms-full.txt">All docs (for AI)</a>
-<a href="https://github.com/MarlonKegel/transcript-toolkit">GitHub</a>
+<a href="https://github.com/michellesynlee/transcript-toolkit">GitHub</a>
 </div></nav>"""
 
 

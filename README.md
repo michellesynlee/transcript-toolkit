@@ -35,7 +35,7 @@ Paste this into a new chat:
 
 ```
 Read the documentation at this link, then answer my questions about this toolkit:
-https://raw.githubusercontent.com/MarlonKegel/transcript-toolkit/main/llms-full.txt
+https://raw.githubusercontent.com/michellesynlee/transcript-toolkit/main/llms-full.txt
 ```
 
 That link is the entire documentation — every page, plus a complete list of every command and
@@ -58,7 +58,7 @@ have installed.
 
 ```sh
 # one-time install (see docs/SETUP.md for the full Mac walkthrough, incl. installing uv)
-uv tool install git+https://github.com/MarlonKegel/transcript-toolkit.git
+uv tool install git+https://github.com/michellesynlee/transcript-toolkit.git
 ```
 
 Point-and-click from here on — one more command puts **Transcript Toolkit** in your
